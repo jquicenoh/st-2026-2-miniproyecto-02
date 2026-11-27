@@ -69,15 +69,13 @@ $$
 La variable de fecha es:
 
 $$
-m_t=\operatorname{mes}(t).
+m_t=\mathrm{mes}(t).
 $$
 
 La media móvil se calcula como:
 
 $$
-\operatorname{media}_{3,t}
-=
-\frac{z_{t-1}+z_{t-2}+z_{t-3}}{3}.
+\mathrm{media}_{3,t}=\frac{z_{t-1}+z_{t-2}+z_{t-3}}{3}.
 $$
 
 En el código, los rezagos se construyen con `z.shift(k)` y la media móvil con `z.shift(1).rolling(window=3).mean()`. Desplazar la serie antes de calcular la ventana evita incluir el objetivo del propio mes que se predice. El mes calendario puede utilizarse porque se conoce de antemano.
@@ -103,12 +101,7 @@ La función `recursivo` parte del historial disponible en el origen y pronostica
 Como el objetivo es `dif12`, la función `a_nivel` reconstruye el índice de ventas sumando el cambio estimado al valor del mismo mes del año anterior:
 
 $$
-\hat y_{T+h\mid T}
-=
-y_{T+h-12}
-+
-\hat z_{T+h\mid T},
-\qquad h=1,\ldots,12.
+\hat y_{T+h\mid T}=y_{T+h-12}+\hat z_{T+h\mid T},\qquad h=1,\ldots,12.
 $$
 
 El pronóstico obtenido se incorpora al historial para construir los predictores del mes siguiente. Así, a partir del segundo paso, algunos rezagos contienen cambios estimados en pasos anteriores. No se utilizan las ventas reales posteriores al origen y los errores pueden propagarse durante la recursión.
