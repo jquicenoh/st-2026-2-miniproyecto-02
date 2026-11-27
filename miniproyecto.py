@@ -11,7 +11,6 @@ y las figuras que produce este guion.
 """
 import time
 import warnings
-
 import matplotlib
 
 matplotlib.use("Agg")
@@ -53,33 +52,53 @@ ULTIMO = {}
 # TODO: los mismos datos del miniproyecto 1: copie la serie a datos/ con su
 # ficha en datos/README.md y cambie estos cuatro datos. La serie de ejemplo
 # solo sirve para probar que el guion corre.
-ARCHIVO = "datos/air_passengers.csv"
-FECHA = "Month"
-VALOR = "#Passengers"
+ARCHIVO = "datos/prendas_vestir.csv"
+FECHA = "fecha"
+VALOR = "indice_ventas"
 PERIODO = 12
 
 
 def preparar(serie):
-    """TODO: la misma preparación del miniproyecto 1 (huecos y datos atípicos).
-
-    Debe devolver una serie sin NaN.
-    """
-    return serie
+    """Conservar la serie original y verificar que no tenga valores faltantes."""
+    if serie.isna().any():
+        raise ValueError(
+            "La serie contiene valores faltantes; revise la fuente."
+        )
+    return serie.copy()
 
 
 def modelo_clasico(serie):
-    """TODO: devuelva la función modelo(entrenamiento, h) del mejor modelo del
-    miniproyecto 1, con los mismos órdenes y la misma transformación.
+    """Retomar el SARIMA del miniproyecto 1 con la misma configuración."""
 
-    Copie aquí lo que esa función necesite, como sus variables exógenas.
-    Dentro de modelo, guarde el ajuste en ULTIMO["modelo"] para que la tabla
-    cuente sus parámetros.
-    """
-    raise NotImplementedError("el mejor modelo del miniproyecto 1")
+    def modelo(entrenamiento, h):
+        ajuste = SARIMAX(
+            entrenamiento,
+            order=(0, 1, 0),
+            seasonal_order=(1, 1, 1, 12),
+            trend="n",
+            enforce_stationarity=True,
+            enforce_invertibility=True,
+        ).fit(disp=False, maxiter=500)
 
+        if not ajuste.mle_retvals.get("converged", False):
+            raise RuntimeError(
+                "SARIMA no convergió en el entrenamiento "
+                f"terminado en {entrenamiento.index[-1]:%Y-%m}."
+            )
 
-# TODO: el nombre del modelo, con sus órdenes, como aparece en la tabla.
-NOMBRE_CLASICO = "SARIMA del miniproyecto 1"
+        pronosticos = np.asarray(
+            ajuste.forecast(steps=h), dtype=float
+        )
+
+        if not np.isfinite(pronosticos).all():
+            raise ValueError("SARIMA produjo pronósticos no finitos.")
+
+        ULTIMO["modelo"] = ajuste
+        return pronosticos
+
+    return modelo
+
+NOMBRE_CLASICO = "SARIMA(0,1,0)(1,1,1,12)"
 
 
 def graficar_serie(serie):
@@ -98,7 +117,7 @@ def graficar_serie(serie):
 # ============================================================
 # Lo que aprende cada modelo: "nivel" es la serie tal cual; "dif12" es la
 # diferencia con el mismo mes del año anterior.
-OBJETIVO = "nivel"     # TODO: elija "nivel" o "dif12" y justifíquelo
+OBJETIVO = "dif12"  # Aprender el cambio respecto al mismo mes del año anterior.     # TODO: elija "nivel" o "dif12" y justifíquelo
 REZAGOS = 12
 
 
@@ -112,22 +131,43 @@ def a_nivel(y, z):
 
 
 def tabla_supervisada(z):
-    """TODO: una fila por mes con los rezagos 1 a REZAGOS, al menos el mes del
-    año y al menos una estadística de ventana móvil.
+    """Construir variables usando únicamente meses anteriores."""
+    tabla = pd.DataFrame(index=z.index)
 
-    Ninguna columna de la fila t puede usar z(t): los rezagos con shift(k) y
-    las ventanas sobre la serie ya corrida un mes.
-    """
-    raise NotImplementedError("tabla supervisada")
+    for k in range(1, REZAGOS + 1):
+        tabla[f"rezago_{k}"] = z.shift(k)
+
+    tabla["mes"] = z.index.month
+    tabla["media_3"] = z.shift(1).rolling(window=3).mean()
+
+    return tabla
 
 
 def comprobar_sin_fuga(serie):
-    """TODO: pruebe en el código que ninguna fila ve el mes que predice.
+    """Verificar que cambiar un mes no altere sus variables predictoras."""
+    tabla_original = tabla_supervisada(objetivo(serie))
 
-    Por ejemplo, cambie el valor de cada mes y verifique que su fila de la
-    tabla no cambie. Si una fila cambia, lance AssertionError.
-    """
-    raise NotImplementedError("prueba de que no hay fuga")
+    for i in range(len(serie)):
+        serie_alterada = serie.copy()
+        serie_alterada.iloc[i] += 1000.0
+
+        tabla_alterada = tabla_supervisada(
+            objetivo(serie_alterada)
+        )
+
+        np.testing.assert_allclose(
+            tabla_original.iloc[i].to_numpy(dtype=float),
+            tabla_alterada.iloc[i].to_numpy(dtype=float),
+            rtol=0,
+            atol=0,
+            equal_nan=True,
+            err_msg=(
+                "Fuga de información en el mes "
+                f"{serie.index[i]:%Y-%m}"
+            ),
+        )
+
+    print("Prueba sin fuga superada: cada fila usa solo meses anteriores.")
 
 
 def filas_completas(y):
@@ -138,14 +178,32 @@ def filas_completas(y):
 
 
 def recursivo(ajustado, y, h):
-    """TODO: pronóstico recursivo a h meses.
+    """Pronosticar h meses incorporando cada predicción al historial."""
+    historial = y.copy()
+    pronosticos = []
 
-    Agregue el mes siguiente a y como NaN, arme la última fila de la tabla,
-    pronostique con ajustado.predict, devuelva el pronóstico al nivel con
-    a_nivel y escríbalo como si fuera dato antes de pasar al mes siguiente.
-    Devuelva los h pronósticos.
-    """
-    raise NotImplementedError("pronóstico recursivo")
+    for fecha in fechas_siguientes(y, h):
+        # Añadir el mes que se quiere pronosticar, todavía sin valor.
+        extendida = pd.concat([
+            historial,
+            pd.Series([np.nan], index=[fecha]),
+        ])
+
+        # Construir sus variables a partir de los meses anteriores.
+        X = tabla_supervisada(objetivo(extendida)).iloc[[-1]]
+
+        # Predecir el objetivo y recuperar los puntos del índice.
+        prediccion = float(
+            np.asarray(ajustado.predict(X)).reshape(-1)[0]
+        )
+        valor = float(a_nivel(historial, prediccion))
+
+        # Incorporar el pronóstico para calcular el siguiente mes.
+        historial = extendida
+        historial.loc[fecha] = valor
+        pronosticos.append(valor)
+
+    return np.asarray(pronosticos)
 
 
 def con_tabla(fabrica):
@@ -185,12 +243,33 @@ def xgboost(max_depth=3, learning_rate=0.1):
                         random_state=SEMILLA)
 
 
-# TODO: complete cada rejilla con dos a cuatro valores por hiperparámetro.
+# Rejillas pequeñas para seleccionar con validación temporal.
 REJILLAS = {
-    "KNN": (knn, {"n_neighbors": [5]}),
-    "SVR": (svr, {"C": [1.0], "epsilon": [0.1]}),
-    "Random Forest": (bosque, {"max_depth": [None], "min_samples_leaf": [1]}),
-    "XGBoost": (xgboost, {"max_depth": [3], "learning_rate": [0.1]}),
+    "KNN": (
+        knn,
+        {"n_neighbors": [3, 5, 7]},
+    ),
+    "SVR": (
+        svr,
+        {
+            "C": [0.1, 1.0, 10.0],
+            "epsilon": [0.1, 1.0],
+        },
+    ),
+    "Random Forest": (
+        bosque,
+        {
+            "max_depth": [3, None],
+            "min_samples_leaf": [1, 3],
+        },
+    ),
+    "XGBoost": (
+        xgboost,
+        {
+            "max_depth": [2, 3],
+            "learning_rate": [0.03, 0.1],
+        },
+    ),
 }
 
 
@@ -199,24 +278,89 @@ def sin_prefijo(parametros):
 
 
 def ajustar_hiperparametros(serie):
-    """TODO: para cada modelo de REJILLAS, la combinación con menor RMSE en
-    validación temporal.
+    """Elegir hiperparámetros con validación temporal anterior al backtest."""
+    anteriores = serie.iloc[:-N_PRUEBA]
+    X, z = filas_completas(anteriores)
+    validacion = TimeSeriesSplit(n_splits=3)
+    elegidos = {}
 
-    Arme la tabla con serie.iloc[:-N_PRUEBA], para que ninguno de los meses
-    del backtest decida, y busque con GridSearchCV y TimeSeriesSplit. KNN y
-    SVR son make_pipeline: sus claves en la rejilla llevan el prefijo del paso
-    (kneighborsregressor__n_neighbors). Imprima lo elegido y su RMSE de
-    validación. Devuelva {nombre: {hiperparámetro: valor}}; sin_prefijo
-    quita el prefijo.
-    """
-    raise NotImplementedError("hiperparámetros con validación temporal")
+    for nombre, (fabrica, rejilla) in REJILLAS.items():
+        estimador = fabrica()
+
+        # KNN y SVR incluyen un escalador dentro de un pipeline.
+        if hasattr(estimador, "named_steps"):
+            paso = estimador.steps[-1][0]
+            rejilla_busqueda = {
+                f"{paso}__{clave}": valores
+                for clave, valores in rejilla.items()
+            }
+        else:
+            rejilla_busqueda = rejilla
+
+        busqueda = GridSearchCV(
+            estimator=estimador,
+            param_grid=rejilla_busqueda,
+            scoring="neg_root_mean_squared_error",
+            cv=validacion,
+            n_jobs=1,
+            error_score="raise",
+        )
+        busqueda.fit(X, z)
+
+        elegidos[nombre] = sin_prefijo(busqueda.best_params_)
+
+        print(
+            f"{nombre}: {elegidos[nombre]} | "
+            f"RMSE de validación: {-busqueda.best_score_:.2f}"
+        )
+
+    return elegidos
 
 
 def graficar_importancia(serie, elegidos):
-    """TODO: importancia de las variables de Random Forest y XGBoost
-    (feature_importances_), ajustados con lo elegido; guarde
-    figuras/importancia.png."""
-    raise NotImplementedError("importancia de variables")
+    """Graficar importancias usando datos anteriores al backtest."""
+    anteriores = serie.iloc[:-N_PRUEBA]
+    X, z = filas_completas(anteriores)
+
+    figura, ejes = plt.subplots(
+        1, 2, figsize=(12, 6), sharex=True
+    )
+
+    for eje, nombre in zip(
+        ejes, ["Random Forest", "XGBoost"]
+    ):
+        fabrica = REJILLAS[nombre][0]
+        modelo = fabrica(**elegidos[nombre])
+        modelo.fit(X, z)
+
+        importancias = pd.Series(
+            modelo.feature_importances_,
+            index=X.columns,
+        ).sort_values()
+
+        eje.barh(
+            importancias.index,
+            importancias.values,
+            color="steelblue",
+        )
+        eje.set_title(nombre)
+        eje.set_xlabel("Importancia relativa")
+        eje.grid(axis="x", alpha=0.25)
+        eje.set_axisbelow(True)
+
+    figura.suptitle(
+        "Importancia de variables para predecir el cambio interanual\n"
+        "Ajuste con datos anteriores al backtest"
+    )
+    figura.tight_layout()
+    figura.savefig(
+        RAIZ / "figuras" / "importancia.png",
+        dpi=150,
+        bbox_inches="tight",
+    )
+    plt.close(figura)
+
+    print("Figura guardada en figuras/importancia.png")
 
 
 # ============================================================
@@ -292,40 +436,133 @@ class MLP(nn.Module):
 
 
 class LSTM(nn.Module):
-    """TODO: nn.LSTM de una capa sobre la secuencia (lote, 12, 1) y una capa
-    lineal que lee el último estado oculto."""
+    """Leer los 12 rezagos en orden y predecir el cambio interanual."""
 
     def __init__(self, ocultas=16):
         super().__init__()
-        raise NotImplementedError("LSTM")
+        self.lstm = nn.LSTM(
+            input_size=1,
+            hidden_size=ocultas,
+            num_layers=1,
+            batch_first=True,
+        )
+        self.salida = nn.Linear(ocultas, 1)
+
+    def forward(self, x):
+        secuencia, _ = self.lstm(x)
+        ultimo_estado = secuencia[:, -1, :]
+        return self.salida(ultimo_estado)
+
+class Conv1D(nn.Module):
+    """Detectar patrones locales en los 12 cambios interanuales previos."""
+
+    def __init__(self, canales=8):
+        super().__init__()
+        self.convolucion = nn.Conv1d(
+            in_channels=1,
+            out_channels=canales,
+            kernel_size=3,
+        )
+        self.activacion = nn.ReLU()
+        self.salida = nn.Linear(
+            canales * (REZAGOS - 2), 1
+        )
+
+    def forward(self, x):
+        # De (lote, meses, variables) a (lote, variables, meses).
+        x = x.transpose(1, 2)
+        x = self.activacion(self.convolucion(x))
+        x = x.flatten(start_dim=1)
+        return self.salida(x)
 
 
-# TODO: la tercera red, a elección: Conv1D, un híbrido (el clásico más una
-# red sobre sus residuos) o un Transformer pequeño. Una Conv1D o un
-# Transformer reciben la secuencia como la LSTM y entran en CANDIDATAS. Un
-# híbrido no pasa por con_tabla: escriba su propia función
-# modelo(entrenamiento, h) y agregue su fila en main.
-
-
-# Las candidatas: nombre, cómo se construye y si recibe la secuencia.
-# TODO: agregue la LSTM, con secuencia=True, y la tercera red.
+# Nombre, constructor y uso de entrada secuencial.
 CANDIDATAS = {
     "MLP (8 ocultas)": (lambda n: MLP(n, 8), False),
     "MLP (32 ocultas)": (lambda n: MLP(n, 32), False),
+    "LSTM (16 ocultas)": (lambda n: LSTM(16), True),
+    "Conv1D (8 filtros)": (lambda n: Conv1D(8), True),
 }
 
 
 def validar_redes(serie):
-    """TODO: elija las épocas de cada red con validación temporal.
+    """Elegir tamaño del MLP y épocas sin utilizar el backtest."""
+    anteriores = serie.iloc[:-N_PRUEBA]
+    X, z = filas_completas(anteriores)
 
-    Arme la tabla con serie.iloc[:-N_PRUEBA] y deje sus últimos 12 meses de
-    validación. Entrene cada candidata con Red(...).fit(X_ent, z_ent, X_val,
-    z_val): red.perdidas guarda por época la pérdida de entrenamiento y la de
-    validación. Grafique las curvas en figuras/perdida.png, quédese con el
-    MLP de menor pérdida de validación y devuelva {nombre: épocas}, con las
-    épocas de menor pérdida de validación de cada red.
-    """
-    raise NotImplementedError("validación de las redes")
+    # Los últimos 12 meses anteriores al backtest son la validación.
+    X_ent, X_val = X.iloc[:-12], X.iloc[-12:]
+    z_ent, z_val = z.iloc[:-12], z.iloc[-12:]
+
+    print(
+        f"Redes: {len(X_ent)} filas de entrenamiento "
+        f"y {len(X_val)} de validación."
+    )
+
+    figura, ejes = plt.subplots(2, 2, figsize=(12, 8))
+    resultados = {}
+
+    for eje, (nombre, (construir, secuencia)) in zip(
+        ejes.flat, CANDIDATAS.items()
+    ):
+        red = Red(
+            construir,
+            secuencia=secuencia,
+            epocas=EPOCAS_MAXIMAS,
+            semilla=SEMILLA,
+        )
+        red.fit(X_ent, z_ent, X_val, z_val)
+
+        perdidas = np.asarray(red.perdidas)
+        mejor_indice = int(np.argmin(perdidas[:, 1]))
+        mejor_epoca = mejor_indice + 1
+        mejor_perdida = float(perdidas[mejor_indice, 1])
+        resultados[nombre] = (mejor_epoca, mejor_perdida)
+
+        epocas = np.arange(1, len(perdidas) + 1)
+        eje.plot(epocas, perdidas[:, 0], label="Entrenamiento")
+        eje.plot(epocas, perdidas[:, 1], label="Validación")
+        eje.axvline(
+            mejor_epoca, color="gray", linestyle="--",
+            label=f"Época elegida: {mejor_epoca}",
+        )
+        eje.set_title(nombre)
+        eje.set_xlabel("Época")
+        eje.set_ylabel("MSE del objetivo escalado")
+        eje.legend(fontsize=8)
+        eje.grid(alpha=0.25)
+
+        print(
+            f"{nombre}: época {mejor_epoca}, "
+            f"pérdida mínima de validación {mejor_perdida:.4f}"
+        )
+
+    figura.suptitle("Validación temporal anterior al backtest")
+    figura.tight_layout()
+    figura.savefig(
+        RAIZ / "figuras" / "perdida.png",
+        dpi=150, bbox_inches="tight",
+    )
+    plt.close(figura)
+
+    nombres_mlp = [
+        nombre for nombre in resultados
+        if nombre.startswith("MLP")
+    ]
+    mejor_mlp = min(
+        nombres_mlp,
+        key=lambda nombre: resultados[nombre][1],
+    )
+
+    elegidas = {
+        nombre: epoca
+        for nombre, (epoca, perdida) in resultados.items()
+        if nombre == mejor_mlp or not nombre.startswith("MLP")
+    }
+
+    print(f"MLP elegido: {mejor_mlp}")
+    print("Épocas para el backtest:", elegidas)
+    return elegidas
 
 
 def red(nombre, epocas, semilla=SEMILLA):
@@ -335,12 +572,30 @@ def red(nombre, epocas, semilla=SEMILLA):
 
 
 def repetir_con_semillas(serie, nombre, epocas):
-    """TODO: la mejor red con cinco semillas, cada una por el backtest.
+    """Evaluar la misma red con cinco semillas en el backtest."""
+    semillas = (SEMILLA, 1, 7, 42, 11)
+    resultados = []
 
-    Use con_tabla(red(nombre, epocas, semilla)). Guarde resultados/semillas.csv
-    con una fila por semilla e imprima la media y la desviación del RMSE.
-    """
-    raise NotImplementedError("cinco semillas")
+    for semilla in semillas:
+        modelo = con_tabla(red(nombre, epocas, semilla))
+        resultado = fila(nombre, serie, modelo)
+        resultado["semilla"] = semilla
+        resultados.append(resultado)
+
+    tabla = pd.DataFrame(resultados)
+    carpeta = RAIZ / "resultados"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    tabla.to_csv(carpeta / "semillas.csv", index=False)
+
+    media = tabla["RMSE"].mean()
+    desviacion = tabla["RMSE"].std()
+
+    print(tabla.to_string(index=False))
+    print(
+        f"RMSE con cinco semillas: media {media:.2f}, "
+        f"desviación estándar {desviacion:.2f}"
+    )
+    return tabla
 
 
 # ============================================================
