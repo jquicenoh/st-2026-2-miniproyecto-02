@@ -23,9 +23,7 @@ Aquí, $T$ representa el último mes observado y $h$ el horizonte del pronóstic
 Como referencia clásica ajustada se conservó el modelo $\mathrm{SARIMA}(0,1,0)(1,1,1)_{12}$ seleccionado en el primer proyecto. Su ecuación es:
 
 $$
-(1-\Phi B^{12})(1-B)(1-B^{12})y_t
-=
-(1+\Theta B^{12})\varepsilon_t.
+(1-\Phi B^{12})(1-B)(1-B^{12})y_t = (1+\Theta B^{12})\varepsilon_t.
 $$
 
 $B$ es el operador de rezago, $\Phi$ el coeficiente autorregresivo estacional, $\Theta$ el coeficiente de media móvil estacional y $\varepsilon_t$ la innovación. El modelo incorpora una diferencia regular y una estacional de periodo 12, sin tendencia determinista ni variables exógenas. Se mantuvieron los órdenes y la preparación anteriores, y sus parámetros se volvieron a estimar con el entrenamiento disponible en cada origen.
