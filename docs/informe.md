@@ -244,18 +244,18 @@ La tabla presenta los resultados de `resultados/metricas.csv`, ordenados por RMS
 | Modelo | RMSE | MAE | MAPE (%) | Parámetros | Segundos |
 |---|---:|---:|---:|---:|---:|
 | Estacional ingenuo | 6.26 | 5.54 | 4.87 | 0 | 0.0 |
-| Conv1D (8 filtros), 18 épocas | 7.30 | 6.14 | 5.88 | 113 | 0.8 |
-| SARIMA(0,1,0)(1,1,1,12) | 8.54 | 7.30 | 7.29 | 3 | 3.7 |
-| XGBoost | 9.17 | 8.23 | 7.81 | 2468 | 1.5 |
-| SVR | 9.32 | 8.59 | 8.08 | 826 | 0.8 |
-| Random Forest | 11.32 | 10.60 | 10.51 | 1234 | 3.7 |
-| LSTM (16 ocultas), 38 épocas | 13.29 | 12.81 | 12.30 | 1233 | 1.3 |
-| KNN | 15.15 | 14.13 | 13.57 | 784 | 0.8 |
-| MLP (32 ocultas), 12 épocas | 17.09 | 15.02 | 14.27 | 513 | 0.8 |
+| Conv1D (8 filtros), 18 épocas | 7.30 | 6.14 | 5.88 | 113 | 0.4 |
+| SARIMA(0,1,0)(1,1,1,12) | 8.54 | 7.30 | 7.29 | 3 | 1.0 |
+| XGBoost | 9.17 | 8.23 | 7.81 | 2468 | 0.6 |
+| SVR | 9.32 | 8.59 | 8.08 | 826 | 0.3 |
+| Random Forest | 11.32 | 10.60 | 10.51 | 1234 | 1.4 |
+| LSTM (16 ocultas), 38 épocas | 13.29 | 12.81 | 12.30 | 1233 | 0.5 |
+| KNN | 15.15 | 14.13 | 13.57 | 784 | 0.3 |
+| MLP (32 ocultas), 12 épocas | 17.09 | 15.02 | 14.27 | 513 | 0.3 |
 
 La columna `Parámetros` sigue el criterio del código base: parámetros estimados en SARIMA, pesos y sesgos en las redes, valores de entrada almacenados en KNN, vectores de soporte y coeficientes en SVR, y nodos en los ensambles. El conteo corresponde al modelo ajustado en el último origen.
 
-Los segundos corresponden al backtest de cada modelo en el entorno utilizado. El valor 0.0 del estacional ingenuo se debe al redondeo a una décima. La ejecución completa del guion, incluyendo selección, evaluación y figuras, tardó 26 segundos.
+Los segundos corresponden al backtest de cada modelo en CPU en GitHub Actions. El valor 0.0 del estacional ingenuo se debe al redondeo a una décima. La ejecución completa del guion, incluyendo selección, evaluación y figuras, tardó 10 segundos.
 
 ![Pronósticos desde el último origen](../figuras/pronosticos.png)
 
@@ -273,7 +273,7 @@ Además, el estacional ingenuo obtuvo el menor RMSE de la tabla principal, con 6
 
 El grupo pondría en uso el estacional ingenuo como primera opción para esta serie. Obtuvo el menor error en la tabla principal: RMSE de 6.26, MAE de 5.54 y MAPE de 4.87 %. Su pronóstico es fácil de explicar: para cada mes se utiliza el valor observado en el mismo mes del año anterior.
 
-Este modelo necesita al menos doce meses de historial para generar el pronóstico anual y no estima parámetros. En este trabajo se evaluó con entrenamientos de entre 68 y 80 meses. Su backtest registró 0.0 segundos al redondear a una décima, frente a los 3.7 segundos del SARIMA. Por tanto, la elección combina menor error observado, menor costo de cálculo y una explicación directa del pronóstico.
+Este modelo necesita al menos doce meses de historial para generar el pronóstico anual y no estima parámetros. En este trabajo se evaluó con entrenamientos de entre 68 y 80 meses. Su backtest registró 0.0 segundos al redondear a una décima, frente a los 1.0 segundos del SARIMA. Por tanto, la elección combina menor error observado, menor costo de cálculo y una explicación directa del pronóstico.
 
 Conv1D fue la mejor red y superó al SARIMA con la semilla predeterminada, pero no al estacional ingenuo. Además, su variación entre semillas impide considerar estable su ventaja frente al SARIMA. Con los resultados disponibles, no se justifica asumir sus 113 parámetros y su mayor complejidad para sustituir al modelo elegido.
 
