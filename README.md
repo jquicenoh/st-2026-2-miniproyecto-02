@@ -31,14 +31,14 @@ del grupo. Si falta algún dato, se advierte en la realimentación.
 
 | Nombre completo | Código | Correo institucional |
 |---|---|---|
-| | | |
-| | | |
+| Jessica Quiceno Henao | COMPLETAR CÓDIGO | jessica.quiceno@uao.edu.co |
+| Melissa Muñoz Buitrón | COMPLETAR CÓDIGO | melissa.munoz@uao.edu.co |
 | | | |
 
 ## Entrega
 
 | Qué | Fecha y hora |
-|---|---|
+| Entrega miniproyecto2 | viernes 27 de noviembre 17:00 |
 | Cierre de la entrega | viernes 27 de noviembre de 2026, 6:29 p. m. |
 | Sustentación | viernes 27 (después del quiz 2) y sábado 28 (8:00 a. m.) de noviembre de 2026, virtual |
 
